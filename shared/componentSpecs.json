@@ -1,0 +1,182 @@
+{
+  "$schema": "Single source of truth for component specs/pinouts. Consumed by the 3D viewer's InfoPanel (dashboard/src/three) and by docs/CONNECTIONS.md. Keep in sync manually — this is plain JSON so both TypeScript and documentation authors can read it directly. `profile` on components/wiring is \"both\" | \"current\" | \"voltage\": this project can be built with real current sensing (INA219, hybrid OCV+coulomb-counting) or with just a voltage divider (OCV-table lookup only, no current sensing) — see docs/CONNECTIONS.md#two-ways-to-build-this and the About page's build-mode toggle.",
+  "components": [
+    {
+      "id": "esp32",
+      "name": "ESP32-WROOM-32 DevKit (38-pin)",
+      "category": "mcu",
+      "summary": "Dual-core WiFi/Bluetooth microcontroller. Runs the firmware, hosts the web server and WebSocket, reads the sensor (I2C or ADC depending on build), serves the dashboard from flash.",
+      "specs": {
+        "MCU": "Xtensa LX6 dual-core @ 240MHz",
+        "WiFi": "802.11 b/g/n, 2.4GHz",
+        "Flash": "4MB (typical)",
+        "Operating voltage": "3.3V logic, 5V via VIN/USB",
+        "ADC": "12-bit SAR — unused in the current-sensing build (INA219 handles sensing over I2C instead); used directly in the voltage-divider build"
+      },
+      "pins": [
+        { "pin": "GPIO21", "function": "I2C SDA", "connectsTo": ["ina219.SDA", "oled.SDA"] },
+        { "pin": "GPIO22", "function": "I2C SCL", "connectsTo": ["ina219.SCL", "oled.SCL"] },
+        { "pin": "GPIO34", "function": "ADC input (input-only pin) — voltage-divider build only, reads the divided battery voltage", "connectsTo": ["divider.TAP"] },
+        { "pin": "3V3", "function": "3.3V rail out", "connectsTo": ["ina219.VCC", "oled.VCC"] },
+        { "pin": "GND", "function": "Common ground", "connectsTo": ["ina219.GND", "oled.GND", "boost.OUT-", "divider.BOTTOM"] },
+        { "pin": "VIN / 5V", "function": "5V power in", "connectsTo": ["boost.OUT+"] },
+        { "pin": "GPIO0", "function": "BOOT button (on-board). Long-press at runtime clears saved WiFi credentials and re-opens the setup captive portal.", "connectsTo": [] },
+        { "pin": "GPIO2", "function": "On-board status LED: slow blink = AP/setup mode, fast blink = connecting, solid = connected.", "connectsTo": [] }
+      ],
+      "notes": "Any 30–38-pin ESP32-WROOM-32 devkit works; pin numbering above assumes a standard breakout with silkscreened GPIO labels. GPIO34 is input-only (no internal pull-up/down), which is fine here since it's just reading a divider's midpoint.",
+      "profile": "both"
+    },
+    {
+      "id": "ina219",
+      "name": "INA219 Current/Voltage Sensor Breakout",
+      "category": "sensor",
+      "summary": "I2C bidirectional current and bus-voltage sensor. Sits on the battery's positive rail so it sees both discharge current (battery to system) and charge current (USB to battery) as a single signed value. This is what makes real coulomb counting possible instead of guessing from voltage alone.",
+      "specs": {
+        "Interface": "I2C, default address 0x40 (solder-jumper selectable 0x40–0x4F)",
+        "Shunt resistor": "0.1Ω on most breakouts",
+        "Current range": "±3.2A (breakout dependent)",
+        "Voltage range": "0–26V bus",
+        "Library": "Adafruit_INA219 (Arduino/PlatformIO)"
+      },
+      "pins": [
+        { "pin": "VCC", "function": "3.3V power", "connectsTo": ["esp32.3V3"] },
+        { "pin": "GND", "function": "Ground", "connectsTo": ["esp32.GND"] },
+        { "pin": "SDA", "function": "I2C data", "connectsTo": ["esp32.GPIO21"] },
+        { "pin": "SCL", "function": "I2C clock", "connectsTo": ["esp32.GPIO22"] },
+        { "pin": "VIN+", "function": "High side of shunt — wire to TP4056 OUT+", "connectsTo": ["tp4056.OUT+"] },
+        { "pin": "VIN-", "function": "Low side of shunt — wire onward to the boost converter input", "connectsTo": ["boost.IN+"] }
+      ],
+      "notes": "Known limitation: because INA219 sits in series on the positive rail, there is a small IR drop (~10–20mV at typical ESP32 currents through the 0.1Ω shunt) between true battery voltage and the measured bus voltage. Negligible for hobby-accuracy percentage estimation. Only used in the current-sensing build — the voltage-divider build has no sensor board at all here, just two resistors.",
+      "profile": "current"
+    },
+    {
+      "id": "divider",
+      "name": "Voltage Divider (2× Resistor)",
+      "category": "sensor",
+      "summary": "The simplest possible way to read battery voltage: two resistors in series across the battery's protected rail, tapped at the midpoint into an ESP32 ADC pin. No current sensing, no coulomb counting — the firmware falls back to a pure OCV-table (voltage-to-percent) estimate. Cheaper and simpler to build than the INA219 path, at the cost of accuracy under load and no real mAh tracking.",
+      "specs": {
+        "R1 (top)": "100kΩ, battery+ to ADC tap",
+        "R2 (bottom)": "100kΩ, ADC tap to GND",
+        "Divide ratio": "0.5 — halves the voltage (4.2V → 2.1V), safely inside the ESP32 ADC's ~3.3V range",
+        "Standing drain": "~21µA continuous through the divider at 4.2V (negligible, but nonzero — higher-value resistors reduce it further at the cost of noisier ADC readings)"
+      },
+      "pins": [
+        { "pin": "TOP", "function": "To the protected battery rail", "connectsTo": ["tp4056.OUT+"] },
+        { "pin": "TAP", "function": "Midpoint — divided voltage to the ESP32's ADC pin", "connectsTo": ["esp32.GPIO34"] },
+        { "pin": "BOTTOM", "function": "To common ground", "connectsTo": ["esp32.GND"] }
+      ],
+      "notes": "Equal-value resistors give a clean 2:1 divide. The ESP32's ADC is nonlinear near the rails and varies chip-to-chip — expect to need per-board calibration for good accuracy (the firmware uses analogReadMilliVolts(), which applies the factory calibration curve, as a starting point). This is the tradeoff for skipping the INA219: cheaper and simpler, but the percentage reading is a voltage-curve estimate only, not real coulomb counting.",
+      "profile": "voltage"
+    },
+    {
+      "id": "battery",
+      "name": "18650 Li-ion Cell",
+      "category": "power",
+      "summary": "Single-cell rechargeable lithium-ion battery, 2600–3500mAh typical. The thing the whole project is measuring.",
+      "specs": {
+        "Nominal voltage": "3.7V",
+        "Full charge": "4.20V",
+        "Empty (protection cutoff)": "~2.5–3.0V (protection board dependent)",
+        "Typical capacity": "2600–3500mAh",
+        "Dimensions": "18mm diameter x 65mm length"
+      },
+      "pins": [
+        { "pin": "+", "function": "Cell positive", "connectsTo": ["tp4056.BAT+"] },
+        { "pin": "-", "function": "Cell negative", "connectsTo": ["tp4056.BAT-"] }
+      ],
+      "notes": "Never wire a bare cell directly to the load/charger — always through a protection circuit (see tp4056 component). See docs/SAFETY.md before handling or charging.",
+      "profile": "both"
+    },
+    {
+      "id": "tp4056",
+      "name": "TP4056 Charger + Protection Module (USB-C, DW01A+FS8205A)",
+      "category": "power",
+      "summary": "Combined USB charger and protection board. Charges the cell from USB-C and protects it from over-charge, over-discharge, and over-current via the DW01A protection IC and FS8205A dual MOSFET. This is the board that gives the project its red-heat-shrink-BMS look.",
+      "specs": {
+        "Charge current": "programmable via Rprog resistor, typically 1A on stock boards",
+        "Input": "USB-C, 5V",
+        "Protection": "over-charge, over-discharge, over-current, short-circuit",
+        "Charge indicator": "on-board red/blue LEDs (not wired to the ESP32 in this design)"
+      },
+      "pins": [
+        { "pin": "BAT+", "function": "To cell positive", "connectsTo": ["battery.+"] },
+        { "pin": "BAT-", "function": "To cell negative", "connectsTo": ["battery.-"] },
+        { "pin": "OUT+", "function": "Protected positive rail out — shared by discharge, charge, and (build-dependent) sensing paths", "connectsTo": ["ina219.VIN+", "divider.TOP", "boost.IN+"] },
+        { "pin": "OUT-", "function": "Ground return", "connectsTo": ["esp32.GND", "boost.IN-"] },
+        { "pin": "IN+ / IN-", "function": "USB-C 5V input for charging", "connectsTo": [] }
+      ],
+      "notes": "CHRG/STDBY status pins exist on many TP4056 boards but are not wired to the ESP32 in this design — charge-complete is instead inferred in firmware from voltage/current behavior (see battery_model). Wiring them to a spare GPIO is a documented future upgrade. Used identically in both builds — charging/protection is independent of how you sense the battery.",
+      "profile": "both"
+    },
+    {
+      "id": "boost",
+      "name": "MT3608 5V Boost Converter",
+      "category": "power",
+      "summary": "Steps the battery's 3.0–4.2V up to a stable 5V to power the ESP32's VIN pin, standard 'power bank' style circuit. Used in both builds — this is a power-supply concern, unrelated to how the battery is sensed.",
+      "specs": {
+        "Topology": "MT3608 step-up (boost) switching regulator",
+        "Output": "adjustable via on-board trimpot, set to 5.0V",
+        "Efficiency": "~90% typical"
+      },
+      "pins": [
+        { "pin": "IN+", "function": "From the protected battery rail — via the INA219 shunt in the current-sensing build, or directly from TP4056 in the voltage-divider build", "connectsTo": ["ina219.VIN-", "tp4056.OUT+"] },
+        { "pin": "IN-", "function": "Ground in", "connectsTo": ["tp4056.OUT-"] },
+        { "pin": "OUT+", "function": "Regulated 5V out", "connectsTo": ["esp32.VIN / 5V"] },
+        { "pin": "OUT-", "function": "Ground out", "connectsTo": ["esp32.GND"] }
+      ],
+      "notes": "WiFi TX current spikes (up to ~400mA for tens of ms) can brown out a boost converter with only its stock output capacitor. Add a 470–1000µF bulk electrolytic capacitor across OUT+/OUT- if you see random resets when WiFi is active.",
+      "profile": "both"
+    },
+    {
+      "id": "oled",
+      "name": "SSD1306 0.96\" I2C OLED (128x64)",
+      "category": "display",
+      "summary": "Optional local status display — shows battery percentage, voltage, and WiFi status without needing to open the dashboard. Shares the I2C bus with the INA219 (current build) or sits on its own in the voltage-divider build; no extra GPIOs needed either way.",
+      "specs": {
+        "Interface": "I2C, default address 0x3C",
+        "Resolution": "128x64 monochrome",
+        "Library": "Adafruit_SSD1306 + Adafruit_GFX"
+      },
+      "pins": [
+        { "pin": "VCC", "function": "3.3V power", "connectsTo": ["esp32.3V3"] },
+        { "pin": "GND", "function": "Ground", "connectsTo": ["esp32.GND"] },
+        { "pin": "SDA", "function": "I2C data (shared bus)", "connectsTo": ["esp32.GPIO21"] },
+        { "pin": "SCL", "function": "I2C clock (shared bus)", "connectsTo": ["esp32.GPIO22"] }
+      ],
+      "notes": "Optional in both builds — the project is fully functional (dashboard + 3D viewer) without it. Omit to simplify the first build.",
+      "profile": "both"
+    },
+    {
+      "id": "breadboard",
+      "name": "Prototyping Breadboard",
+      "category": "prototyping",
+      "summary": "Half-plus size solderless breadboard used for the initial prototype build before moving to a soldered perfboard for the enclosure version.",
+      "specs": {
+        "Size": "~830 tie-points (half+ size)",
+        "Rails": "top/bottom power rails used for the shared 3.3V/5V/GND buses"
+      },
+      "pins": [],
+      "notes": "Final build should move from breadboard to soldered perfboard — breadboard jumper contacts are not reliable enough for a portable/enclosed device.",
+      "profile": "both"
+    }
+  ],
+  "wiring": [
+    { "from": "battery.+", "to": "tp4056.BAT+", "signal": "Cell positive", "color": "red", "profile": "both" },
+    { "from": "battery.-", "to": "tp4056.BAT-", "signal": "Cell negative", "color": "black", "profile": "both" },
+    { "from": "tp4056.OUT-", "to": "esp32.GND", "signal": "Common ground", "color": "black", "profile": "both" },
+    { "from": "boost.OUT+", "to": "esp32.VIN / 5V", "signal": "Regulated 5V system power", "color": "red", "profile": "both" },
+    { "from": "esp32.GPIO21", "to": "oled.SDA", "signal": "I2C data (shared bus, optional OLED)", "color": "blue", "profile": "both" },
+    { "from": "esp32.GPIO22", "to": "oled.SCL", "signal": "I2C clock (shared bus, optional OLED)", "color": "yellow", "profile": "both" },
+
+    { "from": "tp4056.OUT+", "to": "ina219.VIN+", "signal": "Protected battery rail into current shunt", "color": "red", "profile": "current" },
+    { "from": "ina219.VIN-", "to": "boost.IN+", "signal": "Shunt output to boost input", "color": "red", "profile": "current" },
+    { "from": "esp32.3V3", "to": "ina219.VCC", "signal": "I2C device power", "color": "orange", "profile": "current" },
+    { "from": "esp32.GPIO21", "to": "ina219.SDA", "signal": "I2C data", "color": "blue", "profile": "current" },
+    { "from": "esp32.GPIO22", "to": "ina219.SCL", "signal": "I2C clock", "color": "yellow", "profile": "current" },
+
+    { "from": "tp4056.OUT+", "to": "boost.IN+", "signal": "Protected battery rail direct to boost (no sensor in series)", "color": "red", "profile": "voltage" },
+    { "from": "tp4056.OUT+", "to": "divider.TOP", "signal": "Protected battery rail into the divider", "color": "red", "profile": "voltage" },
+    { "from": "divider.TAP", "to": "esp32.GPIO34", "signal": "Divided voltage into ADC", "color": "blue", "profile": "voltage" },
+    { "from": "divider.BOTTOM", "to": "esp32.GND", "signal": "Divider ground reference", "color": "black", "profile": "voltage" }
+  ]
+}

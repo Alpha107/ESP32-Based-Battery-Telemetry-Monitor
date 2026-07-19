@@ -1,0 +1,130 @@
+{
+  "$schema": "Single source of truth for battery chemistry/form-factor profiles. Consumed by the dashboard's simulation + Settings battery selector (dashboard/src/api/batteryProfiles.ts) and mirrored in firmware (firmware/src/battery_model.cpp — hand-transcribed, keep in sync) since the ESP32 can't read JSON at compile time. OCV tables are PER CELL, resting-voltage-to-percent, highest percent first; scale by cellCount for pack-level voltage. These curves are typical/approximate — synthesized from commonly published discharge behavior for each chemistry, not lab-measured for a specific brand. Real accuracy varies by manufacturer, temperature, and load; treat as a reasonable starting point, not a calibrated reference. See docs/CONNECTIONS.md#multi-chemistry-battery-support.",
+  "profiles": [
+    {
+      "id": "liion_18650",
+      "name": "Li-ion 18650",
+      "chemistry": "liion",
+      "formFactor": "18650",
+      "rechargeable": true,
+      "onboardCharging": true,
+      "cellCountOptions": [1],
+      "defaultCellCount": 1,
+      "capacityDefaultMah": 3000,
+      "capacityRangeMah": [2000, 3500],
+      "fullVoltagePerCell": 4.2,
+      "emptyVoltagePerCell": 3.0,
+      "ocvTablePerCell": [
+        [100, 4.2], [90, 4.06], [80, 3.98], [70, 3.92], [60, 3.87],
+        [50, 3.82], [40, 3.79], [30, 3.77], [20, 3.73], [10, 3.65],
+        [5, 3.3], [0, 3.0]
+      ],
+      "notes": "The project's original/recommended profile — single cell, on-board TP4056 charging, matches the rest of the BOM/wiring docs by default."
+    },
+    {
+      "id": "nimh_aa",
+      "name": "NiMH AA",
+      "chemistry": "nimh",
+      "formFactor": "AA",
+      "rechargeable": true,
+      "onboardCharging": false,
+      "cellCountOptions": [2, 4],
+      "defaultCellCount": 4,
+      "capacityDefaultMah": 2000,
+      "capacityRangeMah": [1700, 2700],
+      "fullVoltagePerCell": 1.4,
+      "emptyVoltagePerCell": 0.9,
+      "ocvTablePerCell": [
+        [100, 1.4], [90, 1.32], [80, 1.28], [70, 1.25], [60, 1.23],
+        [50, 1.22], [40, 1.21], [30, 1.2], [20, 1.18], [10, 1.13],
+        [5, 1.05], [0, 0.9]
+      ],
+      "notes": "Rechargeable, but NOT on this board — the TP4056 is a Li-ion-specific CC-CV charger and is wrong for NiMH. Remove the cells and charge in a dedicated NiMH charger. NiMH's discharge curve is notoriously flat (1.18–1.28V for most of its capacity), which makes voltage-based percentage estimation less reliable than Li-ion even with coulomb counting's help — expect more drift between calibrations."
+    },
+    {
+      "id": "nimh_aaa",
+      "name": "NiMH AAA",
+      "chemistry": "nimh",
+      "formFactor": "AAA",
+      "rechargeable": true,
+      "onboardCharging": false,
+      "cellCountOptions": [2, 4],
+      "defaultCellCount": 4,
+      "capacityDefaultMah": 800,
+      "capacityRangeMah": [600, 1100],
+      "fullVoltagePerCell": 1.4,
+      "emptyVoltagePerCell": 0.9,
+      "ocvTablePerCell": [
+        [100, 1.4], [90, 1.32], [80, 1.28], [70, 1.25], [60, 1.23],
+        [50, 1.22], [40, 1.21], [30, 1.2], [20, 1.18], [10, 1.13],
+        [5, 1.05], [0, 0.9]
+      ],
+      "notes": "Same chemistry/curve as NiMH AA, lower typical capacity for the smaller cell. Same external-charging-only rule applies."
+    },
+    {
+      "id": "alkaline_aa",
+      "name": "Alkaline AA",
+      "chemistry": "alkaline",
+      "formFactor": "AA",
+      "rechargeable": false,
+      "onboardCharging": false,
+      "cellCountOptions": [2, 4],
+      "defaultCellCount": 4,
+      "capacityDefaultMah": 2200,
+      "capacityRangeMah": [1800, 2800],
+      "fullVoltagePerCell": 1.6,
+      "emptyVoltagePerCell": 0.8,
+      "ocvTablePerCell": [
+        [100, 1.6], [90, 1.5], [80, 1.4], [70, 1.32], [60, 1.25],
+        [50, 1.2], [40, 1.15], [30, 1.1], [20, 1.05], [10, 0.98],
+        [5, 0.92], [0, 0.8]
+      ],
+      "notes": "Never rechargeable — do not wire any charging circuit to alkaline cells; attempting to charge them risks leakage or rupture. Alkaline's curve is actually more gradual than Li-ion or NiMH, so voltage-based estimation is comparatively more reliable here."
+    },
+    {
+      "id": "alkaline_aaa",
+      "name": "Alkaline AAA",
+      "chemistry": "alkaline",
+      "formFactor": "AAA",
+      "rechargeable": false,
+      "onboardCharging": false,
+      "cellCountOptions": [2, 4],
+      "defaultCellCount": 4,
+      "capacityDefaultMah": 1100,
+      "capacityRangeMah": [900, 1300],
+      "fullVoltagePerCell": 1.6,
+      "emptyVoltagePerCell": 0.8,
+      "ocvTablePerCell": [
+        [100, 1.6], [90, 1.5], [80, 1.4], [70, 1.32], [60, 1.25],
+        [50, 1.2], [40, 1.15], [30, 1.1], [20, 1.05], [10, 0.98],
+        [5, 0.92], [0, 0.8]
+      ],
+      "notes": "Same chemistry/curve as Alkaline AA, lower typical capacity. Never rechargeable."
+    },
+    {
+      "id": "lithium_primary_aa",
+      "name": "Lithium Primary AA",
+      "chemistry": "lithium_primary",
+      "formFactor": "AA",
+      "rechargeable": false,
+      "onboardCharging": false,
+      "cellCountOptions": [2, 4],
+      "defaultCellCount": 4,
+      "capacityDefaultMah": 2900,
+      "capacityRangeMah": [2600, 3200],
+      "fullVoltagePerCell": 1.8,
+      "emptyVoltagePerCell": 0.9,
+      "ocvTablePerCell": [
+        [100, 1.8], [90, 1.7], [80, 1.65], [70, 1.62], [60, 1.6],
+        [50, 1.58], [40, 1.55], [30, 1.52], [20, 1.45], [10, 1.3],
+        [5, 1.1], [0, 0.9]
+      ],
+      "notes": "e.g. Energizer Ultimate Lithium — non-rechargeable, never charge. Higher rest voltage and better cold/high-drain performance than alkaline, but its curve is very flat (1.5–1.7V across most of its capacity) then drops sharply — similar estimation-reliability caveat to NiMH."
+    }
+  ],
+  "hardwareConstraints": {
+    "minCellCountForBoost": 2,
+    "minCellCountNote": "The MT3608 boost converter needs roughly ≥2V at its input to regulate reliably. A single AA/AAA cell (1.0–1.6V depending on chemistry and charge state) is below that once even partially discharged — this is why every AA/AAA profile above only offers 2 or 4 cells in series, never 1. Li-ion's single-cell 3.0–4.2V range is comfortably within the MT3608's operating range, which is why the 18650 profile is the only one that supports 1 cell.",
+    "dividerRatioNote": "The voltage-divider sensing build's 100kΩ/100kΩ resistors are sized for single-cell Li-ion's 4.2V max. For multi-cell AA/AAA packs, recompute the divider so the ADC tap never exceeds ~3.3V at the pack's maximum voltage: ratio ≤ 3.3 / (fullVoltagePerCell × cellCount). For a 4-cell pack up to 7.2V (4×1.8V lithium primary, worst case), use e.g. R1=100kΩ/R2=68kΩ (ratio ~0.40, 7.2V → 2.9V) rather than the default 100k/100k (ratio 0.5, which would put 3.6V on the ADC pin — over its limit). See docs/CONNECTIONS.md#multi-chemistry-battery-support."
+  }
+}

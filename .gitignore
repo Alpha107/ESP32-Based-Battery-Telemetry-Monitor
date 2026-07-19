@@ -1,0 +1,18 @@
+# Dashboard (Node/Vite)
+dashboard/node_modules/
+dashboard/dist/
+dashboard/.vite/
+dashboard/*.local
+
+# Firmware (PlatformIO)
+firmware/.pio/
+firmware/.vscode/
+firmware/data/dashboard/
+
+# Enclosure exports (generated, not source)
+enclosure/exports/
+
+# OS/editor
+.DS_Store
+Thumbs.db
+*.log
